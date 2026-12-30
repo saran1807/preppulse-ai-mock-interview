@@ -1,6 +1,7 @@
 """FastAPI application entrypoint."""
 
 from contextlib import asynccontextmanager
+import threading
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,16 +16,30 @@ from app.seed import seed_database
 
 settings = get_settings()
 
+_db_init_lock = threading.Lock()
+_db_initialized = False
+
+
+def ensure_db_initialized() -> None:
+    """Idempotently create SQL tables and seed initial data (safe for serverless cold starts)."""
+    global _db_initialized
+    if _db_initialized:
+        return
+    with _db_init_lock:
+        if _db_initialized:
+            return
+        Base.metadata.create_all(bind=engine)
+        db = SessionLocal()
+        try:
+            seed_database(db)
+            _db_initialized = True
+        finally:
+            db.close()
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # Create SQL tables and seed initial question bank + demo account
-    Base.metadata.create_all(bind=engine)
-    db = SessionLocal()
-    try:
-        seed_database(db)
-    finally:
-        db.close()
+    ensure_db_initialized()
     yield
 
 
@@ -38,10 +53,17 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+
+@app.middleware("http")
+async def _ensure_db_middleware(request, call_next):
+    ensure_db_initialized()
+    return await call_next(request)
+
+_origins = settings.cors_origin_list
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origin_list,
-    allow_credentials=True,
+    allow_origins=_origins,
+    allow_credentials="*" not in _origins,
     allow_methods=["*"],
     allow_headers=["*"],
 )

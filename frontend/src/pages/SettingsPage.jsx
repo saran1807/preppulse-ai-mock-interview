@@ -137,7 +137,7 @@ export default function SettingsPage() {
             <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100">
               <div className="text-xs font-semibold text-slate-500">FastAPI OpenAPI Docs</div>
               <a
-                href="http://127.0.0.1:8000/docs"
+                href={`${import.meta.env.VITE_API_URL || ''}/docs`}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 font-bold text-brand-600 hover:text-brand-700 mt-1 text-sm"
